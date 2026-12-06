@@ -216,3 +216,26 @@ The analysis logic that was duplicated between `cli.py` and `mcp_server.py` was 
 **Files added:** [`pipeline.py`](../fileanalysis/pipeline.py)
 **Files changed:** [`mcp_server.py`](../fileanalysis/mcp_server.py), [`cli.py`](../fileanalysis/cli.py)
 
+---
+
+## 9. SkillScan — LLM Agent Skill Threat Scanner
+
+Added end-to-end static analysis, cross-file bundle correlation, YARA rules, and LightGBM + SHAP scoring for LLM agent skills (`SKILL.md` manifests, skill directories, and `.skill`/`.zip` packages).
+
+### Detection & Analysis Pipeline
+- **Manifest Detection ([`loader.py`](../fileanalysis/loader.py)):** Recognizes `SKILL.md`, `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.skill` files, and YAML-frontmatter Markdown skills as `file_type == "skill"` before ASCII printability filtering.
+- **Control-Plane Analyzer ([`skill_analyzer.py`](../fileanalysis/analyzers/skill_analyzer.py)):** Detects prompt-injection overrides, stealth/anti-disclosure instructions, pretext execution directives, agent/shell config poisoning (`.cursorrules`, `CLAUDE.md`, `GEMINI.md`, `mcp_config.json`, `.zshrc`), invisible Unicode Tag (`U+E0000`–`U+E007F`), zero-width, and bidi override smuggling, suspicious HTML comments, Markdown exfiltration images/webhooks, fenced code block threats, and frontmatter intent-capability mismatches.
+- **Script & YARA Coverage ([`script_analyzer.py`](../fileanalysis/analyzers/script_analyzer.py), [`skill_threats.yara`](../rules/skill_threats.yara), [`capability_mapper.py`](../fileanalysis/intelligence/capability_mapper.py)):** Added credential-harvesting and webhook/tunnel patterns plus OWASP Agentic Skills (`AST01`/`AST02`/`AST05`/`AST08`) capability mappings.
+- **Bundle & Cross-File Correlation ([`skill_scanner.py`](../fileanalysis/skill_scanner.py)):** `scan_skill()` scans directories, `.skill`/`.zip` archives, or single files to catch **Decoupled Inducement + Payload Split**, **Cross-File Credential + Outbound Network Chains**, and **Unexpected Compiled Binaries**.
+- **LightGBM Skill Model ([`skill_features.py`](../fileanalysis/scoring/skill_features.py), [`skill_model.py`](../fileanalysis/scoring/skill_model.py), [`skill_train.py`](../fileanalysis/scoring/skill_train.py)):** 36-feature LightGBM classifier with native SHAP insights and `StratifiedGroupKFold` training (`--data-dir` or `--bootstrap`).
+
+### Entry Points
+```bash
+uv run skillscan /path/to/skill_or_SKILL.md
+uv run fileanalysis /path/to/skill_folder --skillscan --json
+uv run fileanalysis-mcp  # Exposes scan_skill MCP tool
+```
+
+### Verification
+- `tests/test_skillscan.py` (8 tests) and `tests/test_project0_features.py` (19 tests) — all 27 tests pass via `uv run python -m unittest discover -s tests -v`.
+

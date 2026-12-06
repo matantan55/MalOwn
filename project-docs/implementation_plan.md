@@ -89,6 +89,7 @@ FileAnalysis/
      cli.py                  # Click CLI entry point (interactive + one-shot)
      loader.py               # File loading, type detection, metadata
      pipeline.py             # Shared analysis pipeline (single source of truth)
+     skill_scanner.py        # Bundle-level LLM agent skill scanner (skillscan)
      mcp_server.py           # MCP server (stdio + SSE transports)
     
      analyzers/              # All analysis modules
@@ -101,11 +102,12 @@ FileAnalysis/
          elf_analyzer.py     # Linux ELF analysis
          macho_analyzer.py   # macOS Mach-O analysis
          script_analyzer.py  # Script file analysis (Python, PS, Bash, etc.)
+         skill_analyzer.py   # LLM skill manifest analyzer (SKILL.md)
          document_analyzer.py # Office/PDF document analysis
     
      intelligence/           # Threat intelligence modules
          yara_scanner.py     # YARA rule matching engine
-         capability_mapper.py # MITRE ATT&CK capability mapping
+         capability_mapper.py # MITRE ATT&CK & OWASP Agentic Skills capability mapping
          ai_insights.py      # Google Gemini executive threat summary
          asm_insights.py     # Local Qwen2.5-Coder assembly explanation
     
@@ -117,9 +119,14 @@ FileAnalysis/
          features.py         # Feature extraction for ML models
          nn_model.py         # MalConv model + inference wrapper
          ml_model.py         # LightGBM tree model + inference wrapper
+         skill_features.py   # 36-dim skill bundle feature extraction
+         skill_model.py      # LightGBM skill threat scorer + SHAP insights
+         skill_train.py      # Skill model StratifiedGroupKFold trainer
          sandbox_train.py    # Real malware training (Docker)
          threat_model_malconv.pt    # Pre-trained MalConv weights
          threat_model_lgb.txt       # Pre-trained LightGBM weights
+         skill_model_lgb.txt        # Pre-trained skill LightGBM weights
+         skill_feature_scaler.npz   # Skill feature normalization parameters
     
      reporting/              # Output formatting
          terminal_report.py  # Rich terminal output
@@ -488,8 +495,12 @@ All flags:
 | Flag | Description |
 |------|-------------|
 | `--json` | Output as JSON instead of Rich terminal |
+| `--quick` | Quick mode (static heuristics, headers, strings, YARA only) |
+| `--skillscan` | Scan target as an LLM agent skill (directory, `.skill`/`.zip` archive, or `SKILL.md`) |
 | `--research` | Open interactive hex viewer with binary annotations |
 | `--yara-rules DIR` | Custom YARA rules directory |
+
+A dedicated `skillscan` CLI entry point (`skillscan_cli` in `cli.py`) and Python API `scan_skill()` (`fileanalysis/skill_scanner.py`) are also available for auditing multi-file agent skill bundles using `SkillAnalyzer`, `rules/skill_threats.yara`, cross-file correlation, and the 36-feature LightGBM `SkillThreatScorer` (`fileanalysis/scoring/skill_model.py`, trained via `fileanalysis/scoring/skill_train.py`).
 
 ---
 
@@ -641,8 +652,8 @@ python -m fileanalysis.scoring.train --epochs 300 --lr 0.0005
 MalOwn provides an MCP server (`fileanalysis/mcp_server.py`) using the official low-level `mcp` SDK to expose its analysis capabilities to AI agents.
 
 **Architecture:**
-- The analysis pipeline is extracted into a shared `fileanalysis/pipeline.py` module (`run_pipeline()`), used by both `cli.py` and `mcp_server.py` to eliminate code duplication.
-- The MCP server uses `mcp.server.Server` with explicit `@app.list_tools()` and `@app.call_tool()` handlers.
+- The analysis pipeline is extracted into a shared `fileanalysis/pipeline.py` module (`run_pipeline()`), used by both `cli.py` and `mcp_server.py` to eliminate code duplication, alongside `fileanalysis/skill_scanner.py` (`scan_skill()`).
+- The MCP server uses `mcp.server.Server` with explicit `@app.list_tools()` (`analyze_file`, `scan_skill`, `get_binary_annotations`, `extract_control_flow_graph`, `get_hex_dump`) and `@app.call_tool()` handlers.
 
 **Implementation Details:**
 - **Tool schemas** include rich `description` fields on every parameter for better AI agent comprehension.

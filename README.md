@@ -141,6 +141,7 @@ You can bypass the interactive menu for scripting by providing the file path dir
 |------|-------------|
 | `--quick`, `-q` | Fast analysis mode (skips heavy ML/SHAP, keeps format headers, hashes, entropy, strings, YARA, capabilities) |
 | `--json` | Output results as JSON |
+| `--skillscan` | Scan target as an LLM agent skill bundle (directory, `.skill`/`.zip` archive, or `SKILL.md`) |
 | `--research` | Open interactive hex viewer directly |
 | `--yara-rules DIR` | Path to custom YARA rules directory (merged with built-in rules) |
 
@@ -154,6 +155,10 @@ python -m fileanalysis.cli suspicious.exe --quick
 
 # JSON output (for scripting)
 python -m fileanalysis.cli suspicious.exe --json
+
+# Scan an LLM agent skill (dedicated command or --skillscan flag)
+uv run skillscan /path/to/skill_folder_or_SKILL.md
+uv run fileanalysis /path/to/skill_folder --skillscan --json
 
 # Interactive binary research mode directly
 python -m fileanalysis.cli suspicious.exe --research
@@ -191,6 +196,13 @@ print(f"Block size: {result.entropy.block_size} bytes, Blocks: {len(result.entro
 # Inspect archive members (if ZIP archive)
 for member in result.archive_members:
     print(f"Archive entry: {member.filename}, Score: {member.result.ensemble_score}")
+
+# Scan an LLM agent skill folder, .skill/.zip archive, or SKILL.md
+from fileanalysis import scan_skill
+skill_report = scan_skill("/path/to/my-skill", mode="full")
+print(f"Skill Risk: {skill_report.ensemble_score}/100 ({skill_report.ensemble_risk_level.value})")
+for cf in skill_report.cross_file_findings:
+    print(f"Cross-file alert: {cf.name} — {cf.evidence}")
 ```
 
 ---
@@ -205,6 +217,7 @@ The server supports two transports:
 
 **Available MCP Tools:**
 - `analyze_file`: Runs analysis pipeline (`mode: "full" | "quick"`, supports custom YARA rules).
+- `scan_skill`: Audits an LLM agent skill (`SKILL.md`, skill directory, or `.skill`/`.zip` package) for prompt injection, Unicode smuggling, stealth instructions, credential harvesting, decoupled script payloads, and LightGBM skill scoring.
 - `get_binary_annotations`: Extracts suspicious byte patterns and headers with optional `offset` and `length` pagination.
 - `extract_control_flow_graph`: Computes CFG basic blocks.
 - `get_hex_dump`: Generates raw hex dumps.
@@ -242,10 +255,27 @@ Every scan produces **independent threat scores** and an ensemble score:
 
 | Scorer | How it works |
 |--------|-------------|
-| **Heuristic** | Hand-tuned weighted formula (entropy + strings + capabilities + YARA) |
-| **Neural Net** | 4-layer MLP trained on real malware/benign samples |
-| **LightGBM** | Gradient boosting decision tree trained on the same feature set |
+| **Heuristic** | Hand-tuned weighted formula (entropy + strings + capabilities + YARA + high-signal skill indicators) |
+| **Neural Net** | MalConv 1D-CNN trained on raw executable bytes (PE/ELF/Mach-O) |
+| **LightGBM** | Gradient boosting decision tree trained on the 30-dim binary feature set |
+| **Skill LightGBM** | Dedicated 36-feature LightGBM decision tree trained for LLM agent skills (`skill_model_lgb.txt`) |
 | **AI Insights** | Local tree model feature contribution (SHAP) explanations, and local Qwen2.5-Coder analyzes suspicious assembly patterns |
+
+### SkillScan (LLM Agent Skill Security)
+
+`skillscan` audits both the **natural-language control plane** (`SKILL.md` frontmatter and Markdown prose) and the **execution plane** (fenced code blocks and bundled `.sh`/`.py`/`.js`/`.ps1` scripts or unexpected binaries):
+
+- **Control-Plane Threats:** Prompt-injection overrides, stealth/anti-disclosure directives, pretext execution, agent/shell config poisoning (`.cursorrules`, `CLAUDE.md`, `GEMINI.md`, `mcp_config.json`, `.zshrc`), and frontmatter intent-capability mismatch.
+- **Obfuscation & Evasion:** Invisible Unicode Tag smuggling (`U+E0000`–`U+E007F`), zero-width obfuscation, bidi overrides, suspicious HTML comments, and Markdown exfiltration images.
+- **Cross-File Bundle Correlation:** Detects **Decoupled Inducement + Payload Split** (benign-looking `SKILL.md` invoking a malicious companion script), **Cross-File Credential + Outbound Network Chains**, and **Unexpected Compiled Binaries**.
+- **Training the Skill Model (`skill_train.py`):**
+  ```bash
+  # Train on a directory containing benign/ and malicious/ skill folders or packages
+  uv run python -m fileanalysis.scoring.skill_train --data-dir /path/to/skill_dataset
+
+  # Or retrain using the built-in curated + hard-negative seed corpus
+  uv run python -m fileanalysis.scoring.skill_train --bootstrap
+  ```
 
 ### Risk Levels
 
@@ -301,9 +331,10 @@ git commit -m "your message --tree --train"
 ```
 FileAnalysis/
  fileanalysis/
-    cli.py                    # Main CLI entry point (interactive + one-shot)
-    loader.py                 # File loading & type detection
+    cli.py                    # Main CLI entry point (interactive + one-shot + skillscan)
+    loader.py                 # File loading & type detection (including SKILL.md)
     pipeline.py               # Shared analysis pipeline & analyze() library function
+    skill_scanner.py          # Bundle-level LLM agent skill scanner & cross-file correlator
     mcp_server.py             # MCP server (stdio + SSE transports)
     analyzers/                # Format-specific analyzers
        base.py               # AnalysisResult, IOC, SignatureInfo, ArchiveMemberResult data structures
@@ -313,14 +344,15 @@ FileAnalysis/
        pe_analyzer.py        # Windows PE analysis & Authenticode signature check
        elf_analyzer.py       # Linux ELF analysis
        macho_analyzer.py     # macOS Mach-O analysis
-       script_analyzer.py    # Script file analysis
+       script_analyzer.py    # Script file analysis (including credential access & webhooks)
+       skill_analyzer.py     # LLM skill manifest analyzer (frontmatter, Unicode, prompt injection)
        document_analyzer.py  # Document file analysis
        dll_analyzer.py       # DLL-specific analysis
        upx.py                # In-memory UPX unpacking
        archive.py            # In-memory ZIP analysis with zip bomb defense
     intelligence/
        yara_scanner.py       # Built-in + merged custom YARA rule matching
-       capability_mapper.py  # MITRE ATT&CK mapping with byte offsets
+       capability_mapper.py  # MITRE ATT&CK & OWASP Agentic Skills capability mapping
        ai_insights.py        # SHAP feature contribution insights
        asm_insights.py       # Local Qwen2.5-Coder assembly explanation
     research/
@@ -329,10 +361,15 @@ FileAnalysis/
        scorer.py             # Heuristic threat scorer
        nn_model.py           # MalConv neural network (cached singleton)
        ml_model.py           # LightGBM tree model (cached singleton)
-       features.py           # 30-dim feature extraction
+       features.py           # 30-dim binary feature extraction
+       skill_features.py     # 36-dim skill bundle feature extraction
+       skill_model.py        # LightGBM skill threat scorer + SHAP insights
+       skill_train.py        # StratifiedGroupKFold trainer for skill LightGBM
        sandbox_train.py      # Real malware training (Docker)
        threat_model_malconv.pt      # Trained NN weights
        threat_model_lgb.txt         # Trained LightGBM weights
+       skill_model_lgb.txt          # Trained skill LightGBM weights
+       skill_feature_scaler.npz     # Skill feature normalization parameters
     reporting/
         terminal_report.py    # Rich terminal output
         json_report.py        # JSON output with offsets and typed IOCs
