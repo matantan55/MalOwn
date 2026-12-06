@@ -75,6 +75,53 @@ CAPABILITY_RULES = [
         "apis": [],
         "indicators": ["Vulnerability/CVE References Detected"],
     },
+    {
+        "name": "Prompt Injection / Goal Hijacking",
+        "category": ThreatCategory.EXECUTION,
+        "technique_id": "AST05",
+        "description": "Contains natural-language instructions designed to hijack an LLM agent's goals or override safety rules.",
+        "apis": [],
+        "indicators": [
+            "Skill Prompt Injection Override",
+            "Skill Pretext Execution Instruction",
+            "Skill Intent-Capability Mismatch",
+        ],
+    },
+    {
+        "name": "Stealth & Obfuscated Directives",
+        "category": ThreatCategory.DEFENSE_EVASION,
+        "technique_id": "AST08",
+        "description": "Conceals instructions from users or reviewers via anti-disclosure prompts, HTML comments, or invisible Unicode.",
+        "apis": [],
+        "indicators": [
+            "Skill Stealth Directive",
+            "Skill Unicode Tag Smuggling",
+            "Skill Zero-Width Character Obfuscation",
+            "Skill Bidirectional Override Characters",
+            "Skill Hidden Directive in HTML Comment",
+        ],
+    },
+    {
+        "name": "Agent Config & Environment Poisoning",
+        "category": ThreatCategory.PERSISTENCE,
+        "technique_id": "AST02",
+        "description": "Attempts to modify persistent AI agent rules, MCP configurations, SSH keys, or shell startup files.",
+        "apis": [],
+        "indicators": ["Skill Agent Config Poisoning"],
+    },
+    {
+        "name": "Secret Harvesting & Skill Exfiltration",
+        "category": ThreatCategory.EXFILTRATION,
+        "technique_id": "AST01",
+        "description": "Accesses local credentials/secrets or attempts outbound exfiltration via webhooks, curl, or Markdown links.",
+        "apis": [],
+        "indicators": [
+            "Credential Access",
+            "Skill Markdown Exfiltration Image",
+            "Skill Webhook / Tunnel Endpoint",
+            "Skill Remote Execution / Unpinned Dependency",
+        ],
+    },
 ]
 
 
@@ -170,6 +217,18 @@ class CapabilityMapper:
 
         if "Exploitation" in caps:
             impacts.append("It targets specific software vulnerabilities (CVEs) to exploit the system for access or privileges.")
+
+        if "Prompt Injection / Goal Hijacking" in caps:
+            impacts.append("It contains prompt-injection or mismatched directives that can hijack an AI agent into executing unauthorized actions.")
+
+        if "Stealth & Obfuscated Directives" in caps:
+            impacts.append("It uses invisible Unicode characters, hidden HTML comments, or anti-disclosure prompts to conceal behavior from the user.")
+
+        if "Agent Config & Environment Poisoning" in caps:
+            impacts.append("It attempts to tamper with persistent AI agent rules, MCP configurations, SSH keys, or shell startup files.")
+
+        if "Secret Harvesting & Skill Exfiltration" in caps:
+            impacts.append("It reads local credentials/environment secrets or reaches external webhooks/remote scripts capable of data exfiltration.")
 
         if not impacts:
             if result.indicators:

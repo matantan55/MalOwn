@@ -50,6 +50,35 @@ DOCUMENT_EXTENSIONS = {
     ".rtf",
 }
 
+SKILL_MANIFEST_NAMES = {
+    "skill.md",
+    "claude.md",
+    "agents.md",
+    "gemini.md",
+}
+
+
+def is_skill_manifest(file_bytes: bytes, file_path: str = "") -> bool:
+    """Return True if the file is an LLM agent skill manifest (SKILL.md or skill frontmatter)."""
+    name = Path(file_path).name.lower() if file_path else ""
+    ext = Path(file_path).suffix.lower() if file_path else ""
+    if name in SKILL_MANIFEST_NAMES or ext == ".skill":
+        return True
+
+    if ext in (".md", ".markdown", ""):
+        head = file_bytes[:4096].decode("utf-8", errors="ignore").lstrip("\ufeff \t\r\n")
+        if head.startswith("---"):
+            parts = head.split("---", 2)
+            if len(parts) >= 3:
+                fm = parts[1].lower()
+                has_name = "name:" in fm
+                has_skill_key = any(
+                    k in fm for k in ("description:", "allowed-tools:", "triggers:", "globs:")
+                )
+                if has_name and has_skill_key:
+                    return True
+    return False
+
 
 def _humanize_size(size_bytes: int) -> str:
     """Convert byte count to human-readable string."""
@@ -140,6 +169,10 @@ def _detect_file_type(file_bytes: bytes, file_path: str) -> tuple[str, str]:
     # Check extension for documents
     if ext in DOCUMENT_EXTENSIONS:
         return "document", f"Document ({ext})"
+
+    # Check for LLM Agent Skill manifests (SKILL.md or YAML-frontmatter markdown)
+    if is_skill_manifest(file_bytes, file_path):
+        return "skill", "LLM Agent Skill manifest (Markdown)"
 
     # Try to detect if it's a text file
     try:

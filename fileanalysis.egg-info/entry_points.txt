@@ -1,3 +1,4 @@
 [console_scripts]
 fileanalysis = fileanalysis.cli:cli
 fileanalysis-mcp = fileanalysis.mcp_server:main
+skillscan = fileanalysis.cli:skillscan_cli

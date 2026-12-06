@@ -22,6 +22,7 @@ from fileanalysis.analyzers.hashing import HashAnalyzer
 from fileanalysis.analyzers.macho_analyzer import MachOAnalyzer
 from fileanalysis.analyzers.pe_analyzer import PEAnalyzer
 from fileanalysis.analyzers.script_analyzer import ScriptAnalyzer
+from fileanalysis.analyzers.skill_analyzer import SkillAnalyzer
 from fileanalysis.analyzers.strings import StringAnalyzer
 from fileanalysis.analyzers.upx import is_upx_packed, unpack_upx_bytes
 from fileanalysis.analyzers.archive import is_zip_archive, inspect_archive, MAX_DEPTH
@@ -30,6 +31,7 @@ from fileanalysis.intelligence.yara_scanner import YaraScanner
 from fileanalysis.scoring.scorer import ThreatScorer
 from fileanalysis.scoring.nn_model import NNThreatScorer
 from fileanalysis.scoring.ml_model import LightGBMThreatScorer
+from fileanalysis.scoring.skill_model import SkillThreatScorer
 from fileanalysis.intelligence.ai_insights import AIInsightsGenerator
 
 logger = logging.getLogger("malown.pipeline")
@@ -82,8 +84,11 @@ def _compute_ensemble(result: AnalysisResult) -> None:
     else:
         base_score = result.risk_score
 
-    # Anti-False-Positive Filter
-    if result.metadata.file_type not in ["pe", "elf", "macho"]:
+    # Anti-False-Positive Filter (PE-trained models hallucinate on non-binaries;
+    # skill files use the dedicated SkillThreatScorer and bypass this cap)
+    if result.metadata.file_type == "skill":
+        pass
+    elif result.metadata.file_type not in ["pe", "elf", "macho"]:
         if result.risk_score < 20.0:
             base_score = min(base_score, 20.0)  # Cap at CLEAN
     else:
@@ -165,6 +170,8 @@ def run_pipeline(
             MachOAnalyzer().analyze(resolved_path, loaded_bytes, result)
         elif file_type == "script":
             ScriptAnalyzer().analyze(resolved_path, loaded_bytes, result)
+        elif file_type == "skill":
+            SkillAnalyzer().analyze(resolved_path, loaded_bytes, result)
         elif file_type == "document":
             DocumentAnalyzer().analyze(resolved_path, loaded_bytes, result)
 
@@ -185,6 +192,16 @@ def run_pipeline(
             result.scoring_method = "heuristic"
             result.ensemble_score = round(result.risk_score, 1)
             result.ensemble_risk_level = _classify_risk_level(result.ensemble_score)
+        elif file_type == "skill":
+            # Dedicated LightGBM skill scorer + SHAP explanation
+            try:
+                skill_scorer = SkillThreatScorer()
+                skill_scorer.calculate_score(result)
+                result.scoring_method = "dual_ml"
+            except (FileNotFoundError, ImportError, Exception) as exc:
+                logger.debug("Skill LightGBM scoring skipped/failed: %s", exc)
+                result.scoring_method = "heuristic"
+            _compute_ensemble(result)
         else:
             # Neural network scoring (MalConv)
             try:

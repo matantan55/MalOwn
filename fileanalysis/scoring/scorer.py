@@ -48,6 +48,15 @@ class ThreatScorer:
                 yara_points += 5.0
         score += min(yara_points, 30.0)
 
+        # 5. Skill-specific high-signal indicator risk (Max 50, only for LLM skill manifests)
+        if result.metadata.file_type == "skill" and result.indicators:
+            ind_points = sum(
+                ind.severity * 25.0
+                for ind in result.indicators
+                if ind.name.startswith("Skill ") and ind.severity >= 0.6
+            )
+            score += min(ind_points, 50.0)
+
         # Bound score 0-100
         final_score = min(max(round(score, 1), 0.0), 100.0)
         result.risk_score = final_score

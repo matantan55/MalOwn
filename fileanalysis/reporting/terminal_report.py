@@ -159,6 +159,94 @@ class TerminalReporter:
                 self.console.print(f"  • {err}")
             self.console.print()
 
+    def render_skill_report(self, scan_result) -> None:
+        """Render a SkillScanResult bundle assessment to the terminal."""
+        self.console.print()
+        header_text = Text(" SkillScan — LLM Agent Skill Threat Report", style="bold cyan")
+        self.console.print(Panel(header_text, border_style="cyan", expand=False))
+
+        self.console.print(f"[bold] Skill:[/] {scan_result.skill_name or 'N/A'}")
+        self.console.print(f"[bold] Target:[/] {scan_result.target}")
+        if scan_result.description:
+            self.console.print(f"[bold] Description:[/] {scan_result.description}")
+        self.console.print(f"[bold] Files Scanned:[/] {scan_result.file_count}")
+        self.console.print()
+
+        e_color = self._get_risk_color(scan_result.ensemble_risk_level)
+        h_color = self._get_risk_color(scan_result.heuristic_risk_level)
+        badge = (
+            f"[bold {e_color}] Ensemble Risk: {scan_result.ensemble_score}/100 — "
+            f"{scan_result.ensemble_risk_level.value.upper()}[/]\n\n"
+            f"[bold {h_color}] Heuristic: {scan_result.heuristic_score}/100 — "
+            f"{scan_result.heuristic_risk_level.value.upper()}[/]"
+        )
+        if scan_result.scoring_method == "dual_ml":
+            ml_color = self._get_risk_color(scan_result.ml_risk_level)
+            conf_pct = (
+                (1.0 - scan_result.ml_confidence) * 100
+                if scan_result.ml_score <= 50
+                else scan_result.ml_confidence * 100
+            )
+            conf_label = "benign" if scan_result.ml_score <= 50 else "malicious"
+            badge += (
+                f"\n[bold {ml_color}] Skill LightGBM: {scan_result.ml_score}/100 — "
+                f"{scan_result.ml_risk_level.value.upper()}[/]  "
+                f"[dim]({conf_pct:.1f}% confident {conf_label})[/]"
+            )
+        self.console.print(Panel(badge, border_style=e_color, expand=False))
+        self.console.print()
+
+        if scan_result.ai_summary:
+            self.console.print(
+                Panel(Text(scan_result.ai_summary, style="italic"), title=" Skill SHAP Insights", border_style="magenta", expand=False)
+            )
+            self.console.print()
+
+        if scan_result.cross_file_findings:
+            self.console.print("[bold underline red] Cross-File Threat Correlations[/]")
+            for cf in scan_result.cross_file_findings:
+                self.console.print(f"  • [bold red]{cf.name}[/] — {cf.description}")
+                for ev in cf.evidence:
+                    self.console.print(f"    [dim]↳ {ev}[/]")
+            self.console.print()
+
+        if scan_result.capabilities:
+            self.console.print("[bold underline yellow] Skill Capabilities[/]")
+            for cap in scan_result.capabilities:
+                self.console.print(f"  • [bold red]{cap.name}[/] ({cap.technique_id}) — {cap.description}")
+                for ev in cap.evidence:
+                    self.console.print(f"    [dim]↳ {ev}[/]")
+            self.console.print()
+
+        self.console.print("[bold underline yellow] Environment Impact[/]")
+        for i, impact in enumerate(scan_result.environment_impact, 1):
+            self.console.print(f"  {i}. {impact}")
+        self.console.print()
+
+        if scan_result.files:
+            file_table = Table(title=" Bundle Files", show_header=True, header_style="bold blue")
+            file_table.add_column("Path", style="cyan")
+            file_table.add_column("Type", style="dim")
+            file_table.add_column("Size", justify="right", style="dim")
+            file_table.add_column("Indicators", justify="right", style="yellow")
+            file_table.add_column("Risk", style="bold")
+            for f in scan_result.files:
+                file_table.add_row(
+                    f.relative_path,
+                    f.file_type,
+                    f"{f.size:,} B",
+                    str(f.indicator_count),
+                    f"{f.risk_score}/100 ({f.risk_level.upper()})",
+                )
+            self.console.print(file_table)
+            self.console.print()
+
+        if scan_result.errors:
+            self.console.print("[bold red] Processing Errors[/]")
+            for err in scan_result.errors:
+                self.console.print(f"  • {err}")
+            self.console.print()
+
     def _get_risk_color(self, level: RiskLevel) -> str:
         mapping = {
             RiskLevel.CLEAN: "green",

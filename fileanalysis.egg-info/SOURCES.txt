@@ -6,6 +6,7 @@ fileanalysis/cli.py
 fileanalysis/loader.py
 fileanalysis/mcp_server.py
 fileanalysis/pipeline.py
+fileanalysis/skill_scanner.py
 fileanalysis.egg-info/PKG-INFO
 fileanalysis.egg-info/SOURCES.txt
 fileanalysis.egg-info/dependency_links.txt
@@ -23,6 +24,7 @@ fileanalysis/analyzers/hashing.py
 fileanalysis/analyzers/macho_analyzer.py
 fileanalysis/analyzers/pe_analyzer.py
 fileanalysis/analyzers/script_analyzer.py
+fileanalysis/analyzers/skill_analyzer.py
 fileanalysis/analyzers/strings.py
 fileanalysis/analyzers/upx.py
 fileanalysis/intelligence/__init__.py
@@ -41,4 +43,7 @@ fileanalysis/scoring/ml_model.py
 fileanalysis/scoring/nn_model.py
 fileanalysis/scoring/sandbox_train.py
 fileanalysis/scoring/scorer.py
+fileanalysis/scoring/skill_features.py
+fileanalysis/scoring/skill_model.py
+fileanalysis/scoring/skill_train.py
 tests/test_project0_features.py

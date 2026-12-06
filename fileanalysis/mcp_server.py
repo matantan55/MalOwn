@@ -11,6 +11,7 @@ import asyncio
 import json
 import logging
 from pathlib import Path
+from typing import Any
 
 import mcp.types as types
 from mcp.server import Server
@@ -23,6 +24,7 @@ import uvicorn
 from fileanalysis.pipeline import run_pipeline
 from fileanalysis.reporting.json_report import JsonReporter
 from fileanalysis.research.hex_viewer import BinaryAnnotator, Disassembler
+from fileanalysis.skill_scanner import scan_skill
 
 logger = logging.getLogger("malown.mcp")
 
@@ -174,6 +176,39 @@ async def list_tools() -> list[types.Tool]:
                 "required": ["file_path", "offset"],
             },
         ),
+        types.Tool(
+            name="scan_skill",
+            description=(
+                "Audit an LLM agent skill (SKILL.md manifest, skill directory, or .skill/.zip package) "
+                "for prompt injection, invisible Unicode smuggling, stealth instructions, credential "
+                "harvesting, decoupled script payloads, and LightGBM skill threat scores."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "target_path": {
+                        "type": "string",
+                        "description": "Absolute path to the skill directory, .skill/.zip archive, or SKILL.md file.",
+                    },
+                    "mode": {
+                        "type": "string",
+                        "description": "Analysis mode: 'full' (default) or 'quick'.",
+                        "enum": ["full", "quick"],
+                        "default": "full",
+                    },
+                    "yara_rules": {
+                        "type": "string",
+                        "description": "Optional path to a directory containing custom YARA rules (.yar/.yara).",
+                    },
+                    "passwords": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Optional list of passwords for encrypted skill archive members.",
+                    },
+                },
+                "required": ["target_path"],
+            },
+        ),
     ]
 
 
@@ -193,6 +228,8 @@ async def call_tool(name: str, arguments: dict) -> list[types.TextContent]:
             return _handle_extract_control_flow_graph(arguments)
         elif name == "get_hex_dump":
             return _handle_get_hex_dump(arguments)
+        elif name == "scan_skill":
+            return _handle_scan_skill(arguments)
         else:
             logger.warning("Unknown tool requested: %s", name)
             return _error_response(f"Unknown tool: {name}")
@@ -227,6 +264,20 @@ def _handle_analyze_file(arguments: dict) -> list[types.TextContent]:
         result.ensemble_risk_level.value,
     )
     return [types.TextContent(type="text", text=report_json)]
+
+
+def _handle_scan_skill(arguments: dict) -> list[types.TextContent]:
+    """Scan an LLM agent skill folder, .skill/.zip archive, or SKILL.md manifest."""
+    resolved = Path(arguments["target_path"]).resolve()
+    if not resolved.exists():
+        raise FileNotFoundError(f"Skill target not found: {resolved}")
+
+    mode = arguments.get("mode", "full")
+    yara_rules = arguments.get("yara_rules")
+    passwords = arguments.get("passwords")
+
+    scan_result = scan_skill(str(resolved), mode=mode, yara_rules=yara_rules, passwords=passwords)
+    return [types.TextContent(type="text", text=scan_result.to_json())]
 
 
 def get_binary_annotations(file_path: str, offset: int = 0, length: int | None = None) -> list[dict[str, Any]]:

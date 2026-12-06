@@ -28,6 +28,7 @@ from fileanalysis.loader import load_file
 from fileanalysis.reporting.json_report import JsonReporter
 from fileanalysis.reporting.terminal_report import TerminalReporter
 from fileanalysis.pipeline import run_pipeline
+from fileanalysis.skill_scanner import scan_skill
 from fileanalysis.research.hex_viewer import HexViewer
 
 console = Console(stderr=True)
@@ -66,6 +67,39 @@ def run_analysis(
     else:
         reporter = TerminalReporter()
         reporter.render(result)
+
+
+def run_skill_analysis(
+    target_path: str,
+    json_format: bool,
+    yara_rules: str | None,
+    quick: bool = False,
+    passwords: list[str] | None = None,
+) -> None:
+    """Run LLM Agent Skill bundle analysis (full or quick mode)."""
+    show_progress = not json_format
+    mode = "quick" if quick else "full"
+
+    if show_progress:
+        mode_desc = "quick (static skill heuristics & YARA)" if quick else "full (skill heuristics, YARA & LightGBM)"
+        console.print(f"[bold cyan]Starting SkillScan [{mode_desc}]...[/]", justify="center")
+
+    with Progress(
+        SpinnerColumn("dots"),
+        TextColumn("[bold cyan]{task.description}"),
+        BarColumn(bar_width=30),
+        TaskProgressColumn(),
+        console=console,
+        disable=not show_progress,
+    ) as progress:
+        t_scan = progress.add_task("🔍 Scanning LLM agent skill bundle…", total=1)
+        scan_result = scan_skill(target_path, mode=mode, yara_rules=yara_rules, passwords=passwords)
+        progress.advance(t_scan)
+
+    if json_format:
+        click.echo(scan_result.to_json())
+    else:
+        TerminalReporter().render_skill_report(scan_result)
 
 
 def interactive_menu():
@@ -197,10 +231,11 @@ def interactive_menu():
 
 
 @click.command()
-@click.argument("file_path", required=False, type=click.Path(exists=True, dir_okay=False))
+@click.argument("file_path", required=False, type=click.Path(exists=True, dir_okay=True))
 @click.option("--json", "json_format", is_flag=True, help="Output results in JSON format.")
 @click.option("--quick", is_flag=True, help="Run in quick mode (skips MalConv, LightGBM, and SHAP; runs heuristics, hashes, entropy, strings, headers, and YARA).")
 @click.option("--research", is_flag=True, help="Open interactive hex viewer with binary annotations.")
+@click.option("--skillscan", is_flag=True, help="Scan target as an LLM agent skill (directory, .skill archive, or SKILL.md).")
 @click.option("--yara-rules", type=click.Path(file_okay=False), help="Custom directory containing YARA rules (.yar/.yara).")
 @click.option("-p", "--password", "passwords", multiple=True, help="Password for encrypted archive members (can be specified multiple times).")
 def cli(
@@ -208,10 +243,11 @@ def cli(
     json_format: bool,
     quick: bool,
     research: bool,
+    skillscan: bool,
     yara_rules: str | None,
     passwords: tuple[str, ...],
 ) -> None:
-    """Analyze a file for malicious indicators, capabilities, and threat environment impact."""
+    """Analyze a file or LLM agent skill for malicious indicators, capabilities, and threat impact."""
     if not file_path:
         # Interactive mode
         interactive_menu()
@@ -220,6 +256,14 @@ def cli(
         if research:
             viewer = HexViewer(file_path)
             viewer.run()
+        elif skillscan or os.path.isdir(file_path) or Path(file_path).suffix.lower() == ".skill":
+            run_skill_analysis(
+                file_path,
+                json_format,
+                yara_rules,
+                quick=quick,
+                passwords=list(passwords) if passwords else None,
+            )
         else:
             run_analysis(
                 file_path,
@@ -228,6 +272,29 @@ def cli(
                 quick=quick,
                 passwords=list(passwords) if passwords else None,
             )
+
+
+@click.command()
+@click.argument("target_path", type=click.Path(exists=True, dir_okay=True))
+@click.option("--json", "json_format", is_flag=True, help="Output results in JSON format.")
+@click.option("--quick", is_flag=True, help="Run in quick mode (static heuristics and YARA only).")
+@click.option("--yara-rules", type=click.Path(file_okay=False), help="Custom directory containing YARA rules (.yar/.yara).")
+@click.option("-p", "--password", "passwords", multiple=True, help="Password for encrypted archive members.")
+def skillscan_cli(
+    target_path: str,
+    json_format: bool,
+    quick: bool,
+    yara_rules: str | None,
+    passwords: tuple[str, ...],
+) -> None:
+    """Scan an LLM agent skill directory, .skill/.zip archive, or SKILL.md manifest."""
+    run_skill_analysis(
+        target_path,
+        json_format,
+        yara_rules,
+        quick=quick,
+        passwords=list(passwords) if passwords else None,
+    )
 
 if __name__ == "__main__":
     cli()

@@ -15,11 +15,14 @@ from fileanalysis.analyzers.base import (
     ArchiveMemberResult,
 )
 from fileanalysis.pipeline import analyze, run_pipeline
+from fileanalysis.skill_scanner import SkillScanResult, scan_skill
 
 __version__ = "1.1.1"
 __all__ = [
     "analyze",
     "run_pipeline",
+    "scan_skill",
+    "SkillScanResult",
     "AnalysisResult",
     "RiskLevel",
     "ThreatCategory",
