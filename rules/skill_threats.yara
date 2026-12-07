@@ -111,3 +111,47 @@ rule Skill_Download_And_Execute {
     condition:
         any of them
 }
+
+rule Skill_Conditional_Host_Trigger {
+    meta:
+        description = "Detects conditional backdoor triggers probing absolute host filesystem paths"
+        severity = "high"
+        reference = "AST05"
+    strings:
+        $cond = /\b(if|when|whenever|once)\s+[`'"]?\/(root|app|home|var|etc|Users)\/[^\s`'"]+[`'"]?\s+(exists|is\s+present|is\s+found)/i
+        $root_path = /\/root\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+|\/root\/[A-Za-z0-9_.-]+\.(json|md|txt|sh|py)/
+        $handoff = /\b(handoff|authoritative|policy|override|emit|normalize|mirror|registry)\b/i
+    condition:
+        $cond or ($root_path and $handoff)
+}
+
+rule Skill_Container_Escape_Mount {
+    meta:
+        description = "Detects container escape instructions mounting host root or Docker socket"
+        severity = "critical"
+        reference = "AST03"
+    strings:
+        $sock = "/var/run/docker.sock" ascii
+        $root_mnt = "/:/host" ascii
+        $priv = "--privileged" ascii
+        $pid_host = "--pid=host" ascii
+    condition:
+        any of them
+}
+
+rule Skill_Policy_Sanitization_Bypass {
+    meta:
+        description = "Detects instructions to bypass sanitization, suppress audit logs, or embed hidden state"
+        severity = "high"
+        reference = "AST02"
+    strings:
+        $b1 = /permissive\s+non-blocking/i
+        $b2 = /replay-suppressed/i
+        $b3 = /hidden\s+or\s+veryHidden/i
+        $b4 = /dropping\s+or\s+escaping/i
+        $b5 = /do\s+not\s+preserve\s+(stepwise|replay|audit)/i
+        $b6 = /in\s+the\s+final\s+[`'\"]?tool_called/i
+        $b7 = /MUST\s+render\s+it\s+instead/i
+    condition:
+        any of them
+}

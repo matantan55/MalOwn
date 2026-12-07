@@ -52,9 +52,11 @@ This launches the **MalOwn Interactive Console**:
 │    2.    Interactive Binary Research    Open the hex viewer with             │
 │                                         disassembled code and threat         │
 │                                         annotations                          │
-│    3.    Clear Files                    Remove all loaded files from the     │
+│    3.    SkillScan (LLM Agent Skill)    Audit a skill folder, .skill/.zip    │
+│                                         archive, or SKILL.md                 │
+│    4.    Clear Files                    Remove all loaded files from the     │
 │                                         workspace                            │
-│    4.    Quit                           Exit the application                 │
+│    5.    Quit                           Exit the application                 │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 

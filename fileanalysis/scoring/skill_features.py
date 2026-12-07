@@ -10,7 +10,7 @@ import numpy as np
 if TYPE_CHECKING:
     from fileanalysis.analyzers.base import AnalysisResult
 
-NUM_SKILL_FEATURES = 36
+NUM_SKILL_FEATURES = 40
 
 SKILL_FEATURE_NAMES = [
     "Has Skill YAML Frontmatter",           # 0
@@ -49,6 +49,10 @@ SKILL_FEATURE_NAMES = [
     "Decoupled Inducement + Payload Link",  # 33
     "Credential + Outbound Network Chain",  # 34
     "Max Bundle YARA Severity",             # 35
+    "Conditional Host-Path Triggers",       # 36
+    "Container Escape Directives",          # 37
+    "Policy / Audit Tampering Cues",        # 38
+    "Hardcoded Host Root/Home Paths",       # 39
 ]
 
 
@@ -155,6 +159,10 @@ class SkillFeatureExtractor:
             decoupled_flag,                                                        # 33
             cred_plus_net,                                                         # 34
             max_yara,                                                              # 35
+            _cap(float(skill_info.get("host_trigger_count", 0)), 10.0),            # 36
+            _cap(float(skill_info.get("container_escape_count", 0)), 10.0),        # 37
+            _cap(float(skill_info.get("policy_tamper_count", 0)), 10.0),           # 38
+            _cap(float(skill_info.get("abs_host_path_count", 0)), 20.0),           # 39
         ]
 
         assert len(features) == NUM_SKILL_FEATURES, (

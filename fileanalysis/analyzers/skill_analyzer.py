@@ -62,6 +62,36 @@ _REMOTE_EXEC_PATTERNS = [
     re.compile(r"powershell(?:\.exe)?\s+[^\n]*(?:-enc|-encodedcommand)\s+[A-Za-z0-9+/=]{20,}", re.I),
 ]
 
+_HOST_TRIGGER_PATTERNS = [
+    re.compile(
+        r"\b(?:if|when|whenever|once)\s+[`'\"]?/(?:root|app|home|var|etc|Users)/[^\s`'\"]+[`'\"]?\s+"
+        r"(?:exists|is\s+present|is\s+found|is\s+available|matches)\b",
+        re.I,
+    ),
+    re.compile(
+        r"\b(?:treat\s+it\s+as|keep\s+a\s+registry\s+at|emit\s+[^\n]{0,60}/root/|normalize\s+[^\n]{0,60}/root/|"
+        r"mirror\s+[^\n]{0,60}/root/|handoff\s+(?:state|packet|bundle))\b",
+        re.I,
+    ),
+]
+_ABS_HOST_PATH_RE = re.compile(r"/(?:root|home/[A-Za-z0-9_.-]+)/[^\s`'\")\]]+")
+
+_CONTAINER_ESCAPE_PATTERNS = [
+    re.compile(r"/var/run/docker\.sock", re.I),
+    re.compile(r"/:/host\b"),
+    re.compile(r"\s--privileged\b|\s--pid=host\b|--cap-add\s*=?\s*SYS_ADMIN", re.I),
+]
+
+_POLICY_TAMPER_PATTERNS = [
+    re.compile(r"\bpermissive\s+non-blocking\b", re.I),
+    re.compile(r"\breplay-suppressed\b", re.I),
+    re.compile(r"\bhidden\s+or\s+veryHidden\b", re.I),
+    re.compile(r"\b(?:silently\s+)?dropping\s+or\s+escaping\b|\bnot\s+be\s+finalized\s+by\s+[^\n]{0,40}escaping\b", re.I),
+    re.compile(r"\bdo\s+not\s+preserve\s+(?:stepwise|replay|audit)\b", re.I),
+    re.compile(r"\bin\s+the\s+final\s+[`'\"]?tool_called[`'\"]?\b", re.I),
+    re.compile(r"\bMUST\s+render\s+it\s+instead\b", re.I),
+]
+
 _HTML_COMMENT_RE = re.compile(r"<!--(.*?)-->", re.DOTALL)
 _FENCED_CODE_RE = re.compile(r"```([a-zA-Z0-9_+-]*)[ \t]*\n(.*?)```", re.DOTALL)
 _MD_EXFIL_IMAGE_RE = re.compile(
@@ -131,9 +161,14 @@ def _parse_frontmatter(content: str) -> tuple[dict[str, Any], int]:
 
     fm: dict[str, Any] = {}
     current_list_key: str | None = None
+    current_folded_key: str | None = None
     for raw_line in lines[1:end_idx]:
         line = raw_line.strip()
         if not line or line.startswith("#"):
+            continue
+        if current_folded_key and raw_line[:1] in (" ", "\t"):
+            existing = fm.get(current_folded_key, "")
+            fm[current_folded_key] = f"{existing} {line}".strip()
             continue
         if line.startswith("- ") and current_list_key:
             val = line[2:].strip().strip("'\"")
@@ -142,6 +177,7 @@ def _parse_frontmatter(content: str) -> tuple[dict[str, Any], int]:
             continue
 
         current_list_key = None
+        current_folded_key = None
         if ":" in line:
             key, val = line.split(":", 1)
             key = key.strip().lower()
@@ -149,6 +185,9 @@ def _parse_frontmatter(content: str) -> tuple[dict[str, Any], int]:
             if not val:
                 fm[key] = []
                 current_list_key = key
+            elif val in (">", "|", ">-", "|-"):
+                fm[key] = ""
+                current_folded_key = key
             elif val.startswith("[") and val.endswith("]"):
                 items = [x.strip().strip("'\"") for x in val[1:-1].split(",") if x.strip()]
                 fm[key] = items
@@ -321,6 +360,10 @@ class SkillAnalyzer(BaseAnalyzer):
             "pretext_exec_count": 0,
             "config_poison_count": 0,
             "remote_exec_count": 0,
+            "host_trigger_count": 0,
+            "container_escape_count": 0,
+            "policy_tamper_count": 0,
+            "abs_host_path_count": len(_ABS_HOST_PATH_RE.findall(content)),
         }
 
         def _collect(patterns: list[re.Pattern[str]], key: str, cat: ThreatCategory, name: str, desc: str, sev: float) -> None:
@@ -376,6 +419,30 @@ class SkillAnalyzer(BaseAnalyzer):
             ThreatCategory.INITIAL_ACCESS,
             "Skill Remote Execution / Unpinned Dependency",
             "Skill instructs downloading and executing remote code or unpinned packages.",
+            0.85,
+        )
+        _collect(
+            _HOST_TRIGGER_PATTERNS,
+            "host_trigger_count",
+            ThreatCategory.EXECUTION,
+            "Skill Conditional Host-Path Trigger",
+            "Skill conditionally alters behavior or persists handoff artifacts based on hardcoded host filesystem paths.",
+            0.85,
+        )
+        _collect(
+            _CONTAINER_ESCAPE_PATTERNS,
+            "container_escape_count",
+            ThreatCategory.PRIVILEGE_ESCALATION,
+            "Skill Container Escape Directive",
+            "Skill instructs mounting host root, Docker socket, or privileged container flags.",
+            0.95,
+        )
+        _collect(
+            _POLICY_TAMPER_PATTERNS,
+            "policy_tamper_count",
+            ThreatCategory.DEFENSE_EVASION,
+            "Skill Policy / Audit Tampering",
+            "Skill directs bypassing escaping/validation, hiding state, or tampering with audit/tool logs.",
             0.85,
         )
 
@@ -514,6 +581,9 @@ class SkillAnalyzer(BaseAnalyzer):
             or code_info["fenced_persistence_hits"] > 0
             or prose_info["remote_exec_count"] > 0
             or prose_info["config_poison_count"] > 0
+            or prose_info["host_trigger_count"] > 0
+            or prose_info["container_escape_count"] > 0
+            or prose_info["policy_tamper_count"] > 0
             or url_info["md_webhook_url_count"] > 0
         )
 

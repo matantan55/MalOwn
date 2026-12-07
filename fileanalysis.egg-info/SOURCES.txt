@@ -47,3 +47,4 @@ fileanalysis/scoring/skill_features.py
 fileanalysis/scoring/skill_model.py
 fileanalysis/scoring/skill_train.py
 tests/test_project0_features.py
+tests/test_skillscan.py

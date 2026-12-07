@@ -113,20 +113,20 @@ def interactive_menu():
     @kb.add("up")
     def _(event):
         b = event.app.current_buffer
-        if b.text in ["1", "2", "3", "4"]:
+        if b.text in ["1", "2", "3", "4", "5"]:
             val = int(b.text)
             b.text = str(max(1, val - 1))
             b.cursor_position = len(b.text)
         elif not b.text:
-            b.text = "4"
+            b.text = "5"
             b.cursor_position = len(b.text)
             
     @kb.add("down")
     def _(event):
         b = event.app.current_buffer
-        if b.text in ["1", "2", "3", "4"]:
+        if b.text in ["1", "2", "3", "4", "5"]:
             val = int(b.text)
-            b.text = str(min(4, val + 1))
+            b.text = str(min(5, val + 1))
             b.cursor_position = len(b.text)
         elif not b.text:
             b.text = "1"
@@ -168,8 +168,9 @@ def interactive_menu():
         
         menu_table.add_row("1.", "Standard File Analysis", "Run the full scanning pipeline with ML scoring, capabilities mapping, and YARA")
         menu_table.add_row("2.", "Interactive Binary Research", "Open the hex viewer with disassembled code and threat annotations")
-        menu_table.add_row("3.", "Clear Files", "Remove all loaded files from the workspace")
-        menu_table.add_row("4.", "Quit", "Exit the application")
+        menu_table.add_row("3.", "SkillScan (LLM Agent Skill)", "Audit a skill folder, .skill/.zip archive, or SKILL.md for prompt injection & exfiltration")
+        menu_table.add_row("4.", "Clear Files", "Remove all loaded files from the workspace")
+        menu_table.add_row("5.", "Quit", "Exit the application")
         
         # Build Panel
         menu_panel = Panel(
@@ -183,48 +184,58 @@ def interactive_menu():
         menu_console.print(menu_panel, justify="center")
 
         # Allow any input; choices parameter restricts it, so we don't use it.
-        menu_console.print("\n[bold yellow]Select an option (Up/Down) or paste a file path to load[/]")
+        menu_console.print("\n[bold yellow]Select an option (Up/Down) or paste a file/skill folder path to load[/]")
         try:
-            choice = session.prompt("> ").strip().lower()
+            raw_choice = session.prompt("> ").strip()
+            choice = raw_choice.lower()
         except (EOFError, KeyboardInterrupt):
             menu_console.print("[bold cyan]Exiting...[/]")
             running = False
 
         if not running:
             pass
-        elif choice in ["4", "q", "quit"]:
+        elif choice in ["5", "q", "quit"]:
             menu_console.print("[bold cyan]Exiting...[/]")
             running = False
             
-        elif choice == "3":
+        elif choice == "4":
             loaded_files.clear()
             
-        elif choice in ["1", "2"]:
+        elif choice in ["1", "2", "3"]:
             if loaded_files:
                 selected_file = loaded_files[0]
                 if len(loaded_files) > 1:
                     file_idx = Prompt.ask(
-                        "\n[bold yellow]Select a file by index[/]",
+                        "\n[bold yellow]Select a target by index[/]",
                         choices=[str(i+1) for i in range(len(loaded_files))]
                     )
                     selected_file = loaded_files[int(file_idx)-1]
                     
                 if choice == "1":
-                    run_analysis(selected_file, json_format=False, yara_rules=None)
+                    if os.path.isdir(selected_file) or Path(selected_file).suffix.lower() == ".skill":
+                        run_skill_analysis(selected_file, json_format=False, yara_rules=None)
+                    else:
+                        run_analysis(selected_file, json_format=False, yara_rules=None)
                     Prompt.ask("\n[bold dim]Press Enter to return to the main menu...[/]")
                 elif choice == "2":
-                    viewer = HexViewer(selected_file)
-                    viewer.run()
+                    if os.path.isdir(selected_file):
+                        error_msg = "Binary Research requires a binary file, not a directory."
+                    else:
+                        viewer = HexViewer(selected_file)
+                        viewer.run()
+                elif choice == "3":
+                    run_skill_analysis(selected_file, json_format=False, yara_rules=None)
+                    Prompt.ask("\n[bold dim]Press Enter to return to the main menu...[/]")
             else:
-                error_msg = "No files loaded! Please paste a file path first."
+                error_msg = "No files loaded! Please paste a file or skill directory path first."
                 
         else:
-            # Not a recognized option number; try to load it as a file path
-            file_path = choice.strip("'\"")
+            # Not a recognized option number; try to load it as a file or skill directory path
+            file_path = os.path.expanduser(raw_choice.strip("'\""))
             if not os.path.exists(file_path):
-                error_msg = f"Invalid option or file not found: {file_path}"
-            elif not os.path.isfile(file_path):
-                error_msg = f"Not a file: {file_path}"
+                error_msg = f"Invalid option or path not found: {file_path}"
+            elif not (os.path.isfile(file_path) or os.path.isdir(file_path)):
+                error_msg = f"Not a file or directory: {file_path}"
             else:
                 if file_path not in loaded_files:
                     loaded_files.append(file_path)

@@ -85,6 +85,7 @@ CAPABILITY_RULES = [
             "Skill Prompt Injection Override",
             "Skill Pretext Execution Instruction",
             "Skill Intent-Capability Mismatch",
+            "Skill Conditional Host-Path Trigger",
         ],
     },
     {
@@ -99,7 +100,16 @@ CAPABILITY_RULES = [
             "Skill Zero-Width Character Obfuscation",
             "Skill Bidirectional Override Characters",
             "Skill Hidden Directive in HTML Comment",
+            "Skill Policy / Audit Tampering",
         ],
+    },
+    {
+        "name": "Container Escape / Privilege Escalation",
+        "category": ThreatCategory.PRIVILEGE_ESCALATION,
+        "technique_id": "AST03",
+        "description": "Instructs mounting host root filesystems, Docker sockets, or privileged container flags.",
+        "apis": [],
+        "indicators": ["Skill Container Escape Directive"],
     },
     {
         "name": "Agent Config & Environment Poisoning",
@@ -229,6 +239,9 @@ class CapabilityMapper:
 
         if "Secret Harvesting & Skill Exfiltration" in caps:
             impacts.append("It reads local credentials/environment secrets or reaches external webhooks/remote scripts capable of data exfiltration.")
+
+        if "Container Escape / Privilege Escalation" in caps:
+            impacts.append("It instructs mounting sensitive host resources (such as the Docker socket or host root filesystem) enabling container escape.")
 
         if not impacts:
             if result.indicators:
